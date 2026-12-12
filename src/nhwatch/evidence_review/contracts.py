@@ -46,6 +46,10 @@ class EvidenceReview:
     policy_version: str
     review_version: str
     isolated: tuple[dict[str, str], ...] = ()
+    strategy: str = "strict-hold"
+    release_mode: str = "hold"
+    zero_states: dict[str, str] | None = None
+    zero_variance: dict[str, str | None] | None = None
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -69,6 +73,10 @@ class EvidenceReview:
             "policy_version": self.policy_version,
             "review_version": self.review_version,
             "isolated": list(self.isolated),
+            "strategy": self.strategy,
+            "release_mode": self.release_mode,
+            "zero_states": dict(sorted((self.zero_states or {}).items())),
+            "zero_variance": dict(sorted((self.zero_variance or {}).items())),
         }
 
     @property

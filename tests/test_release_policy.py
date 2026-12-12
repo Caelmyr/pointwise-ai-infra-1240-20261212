@@ -40,12 +40,26 @@ class TestReleasePolicy(unittest.TestCase):
         self.assertFalse(decision.permit.active)
         self.assertEqual(hold_explanation(decision.permit), "awaiting:missing-lab")
 
-    def test_conditional_strategy_is_not_yet_wired(self):
-        with self.assertRaises(PolicyError):
-            derive_release(
-                review(blind_batch(), "B2"),
-                build_policy("conditional"),
-            )
+    def test_conditional_strategy_yields_creditless_permit(self):
+        decision = derive_release(
+            review(blind_batch(), "B2"),
+            build_policy("conditional"),
+        )
+        self.assertTrue(decision.should_issue)
+        permit = decision.permit
+        self.assertEqual(permit.mode, "conditional")
+        self.assertTrue(permit.active)
+        self.assertFalse(permit.credit)
+        self.assertEqual(permit.flow_limit, __import__("decimal").Decimal("600"))
+        self.assertEqual(permit.expected_evidence, "lab:sample")
+
+    def test_conditional_strategy_stays_hold_outside_window(self):
+        decision = derive_release(
+            review(blind_batch(), "B2"),
+            build_policy("strict-hold"),
+        )
+        self.assertFalse(decision.should_issue)
+        self.assertEqual(decision.permit.mode, "hold")
 
     def test_unknown_strategy_is_rejected(self):
         with self.assertRaises(PolicyError):

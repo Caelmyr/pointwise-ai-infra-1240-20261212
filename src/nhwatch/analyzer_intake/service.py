@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from decimal import Decimal
 from hashlib import sha256
 import json
 from typing import Iterable
@@ -94,9 +95,20 @@ def group_by_batch(
 
 
 def channel_index(rows: Iterable[AnalyzerReading]) -> dict[str, dict[str, AnalyzerReading]]:
+    """Pick one deterministic reading per channel role.
+
+    When a role has several keys (for example repeated zero-water samples), the
+    greatest evidence revision wins and the lexicographically smallest key breaks
+    ties. Delivery order therefore never changes the selected record.
+    """
     index: dict[str, dict[str, AnalyzerReading]] = {}
-    for reading in current_readings(rows):
-        index.setdefault(reading.channel, {})[reading.kind] = reading
+    ordered = sorted(
+        current_readings(rows),
+        key=lambda item: (item.evidence_revision, item.key),
+        reverse=True,
+    )
+    for reading in ordered:
+        index.setdefault(reading.channel, {}).setdefault(reading.kind, reading)
     return index
 
 
@@ -113,19 +125,49 @@ def missing_roles(rows: Iterable[AnalyzerReading]) -> tuple[str, ...]:
 
 
 def evidence_fingerprint(rows: Iterable[AnalyzerReading]) -> str:
-    canonical = [
-        reading.canonical_payload()
-        for reading in sorted(
-            current_readings(rows),
-            key=lambda item: (
-                item.batch_id,
-                item.channel,
-                item.kind,
-                item.key,
-                item.evidence_revision,
-            ),
-        )
+    """Stable digest invariant under a common online sample/zero-water shift.
+
+    Online anchors (zero-water records) are hashed relative to the smallest
+    anchor in the view, so shifting every sample and zero by one constant
+    leaves the digest unchanged while a relative change in any single channel's
+    zero level is still detected. Lab evidence has no zero-water channel and is
+    hashed at its absolute value.
+    """
+    current = current_readings(rows)
+    zeroes = [
+        reading.value
+        for reading in current
+        if reading.channel in {"A", "B"} and reading.kind == "zero"
     ]
+    anchor = min(zeroes) if zeroes else Decimal(0)
+    canonical = []
+    for reading in sorted(
+        current,
+        key=lambda item: (
+            item.batch_id,
+            item.channel,
+            item.kind,
+            item.key,
+            item.evidence_revision,
+        ),
+    ):
+        entry = {
+            "key": reading.key,
+            "channel": reading.channel,
+            "batch_id": reading.batch_id,
+            "kind": reading.kind,
+            "calibration_revision": reading.calibration_revision,
+            "evidence_revision": reading.evidence_revision,
+            "unit": "mg/L",
+            "source": reading.source,
+        }
+        if reading.channel in {"A", "B"}:
+            entry["relative_to_anchor"] = format(
+                (reading.value - anchor).normalize(), "f"
+            )
+        else:
+            entry["value"] = format(reading.value.normalize(), "f")
+        canonical.append(entry)
     payload = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
     return sha256(payload).hexdigest()
 

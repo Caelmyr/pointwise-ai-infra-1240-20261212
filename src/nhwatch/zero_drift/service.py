@@ -14,6 +14,50 @@ from nhwatch.calibration_registry import CalibrationRegistry
 from .contracts import BatchDiagnosis, ChannelCorrection, DriftPolicy
 
 
+def zero_water_profile(
+    rows: Iterable[AnalyzerReading],
+) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Report zero-water availability explicitly instead of imputing values.
+
+    States are ``missing-zero`` (no zero record), ``empty-zero`` (a literal
+    zero that cannot anchor a drift correction), ``zero-variance`` (repeated
+    identical zero records, so repeat drift cannot be evidenced), ``varying``
+    and ``single-observation``. Variance is exposed in mg/L for repeated zeros.
+    """
+    grouped: dict[str, list[AnalyzerReading]] = {}
+    for reading in current_readings(rows):
+        if reading.channel in {"A", "B"} and reading.kind == "zero":
+            grouped.setdefault(reading.channel, []).append(reading)
+    states: dict[str, str] = {}
+    variances: dict[str, str | None] = {}
+    for channel in ("A", "B"):
+        values = sorted(item.value for item in grouped.get(channel, []))
+        if not values:
+            states[channel] = "missing-zero"
+            variances[channel] = None
+            continue
+        if any(value == 0 for value in values):
+            states[channel] = "empty-zero"
+            variances[channel] = None
+            continue
+        if len(values) == 1:
+            states[channel] = "single-observation"
+            variances[channel] = None
+            continue
+        mean = sum(values, Decimal(0)) / Decimal(len(values))
+        variance = sum((value - mean) ** 2 for value in values) / Decimal(len(values))
+        variances[channel] = format(variance.normalize(), "f")
+        states[channel] = "zero-variance" if variance == 0 else "varying"
+    return states, variances
+
+
+def _usable_zero(pair: dict[str, AnalyzerReading]) -> AnalyzerReading | None:
+    zero = pair.get("zero")
+    if zero is None or zero.value == 0:
+        return None
+    return zero
+
+
 def corrections_for(
     rows: Iterable[AnalyzerReading],
     registry: CalibrationRegistry,
@@ -24,7 +68,7 @@ def corrections_for(
     for channel in ("A", "B"):
         pair = index.get(channel, {})
         sample = pair.get("sample")
-        zero = pair.get("zero")
+        zero = _usable_zero(pair)
         if sample is None or zero is None:
             continue
         for reading in (sample, zero):
@@ -84,6 +128,11 @@ def diagnose_batch(
     all_current = current_readings(readings)
     rows = tuple(item for item in all_current if item.batch_id == batch_id)
     digest = evidence_fingerprint(rows)
+    zero_states, zero_variance = zero_water_profile(rows)
+    profiles = {
+        "zero_states": zero_states,
+        "zero_variance": zero_variance,
+    }
     if not rows:
         return BatchDiagnosis(
             batch_id,
@@ -96,6 +145,7 @@ def diagnose_batch(
             digest,
             None,
             policy_version=policy.version,
+            **profiles,
         )
 
     corrections, stale = corrections_for(rows, registry)
@@ -105,15 +155,36 @@ def diagnose_batch(
     zeros = {item.channel: item.zero for item in corrections}
     common = (batch_id, values, zeros, lab)
     if len(values) != 2:
+        index = channel_index(rows)
+        absent = [
+            channel
+            for channel in ("A", "B")
+            if not index.get(channel)
+        ]
+        present_but_zero_bad = [
+            channel
+            for channel in ("A", "B")
+            if index.get(channel)
+            and zero_states.get(channel) in {"missing-zero", "empty-zero"}
+        ]
+        if absent:
+            reason = "missing-channel"
+        elif "empty-zero" in zero_states.values():
+            reason = "empty-zero"
+        elif present_but_zero_bad:
+            reason = "missing-zero"
+        else:
+            reason = "missing-channel"
         return BatchDiagnosis(
             *common,
             "blind",
-            "missing-channel",
+            reason,
             registry.map(),
             digest,
             balanced_value(corrections, lab) if corrections else None,
             isolated=isolated,
             policy_version=policy.version,
+            **profiles,
         )
     if abs(values["A"] - values["B"]) > policy.consistency_limit:
         return BatchDiagnosis(
@@ -125,6 +196,7 @@ def diagnose_batch(
             balanced_value(corrections, lab),
             isolated=isolated,
             policy_version=policy.version,
+            **profiles,
         )
     if lab is None:
         return BatchDiagnosis(
@@ -136,6 +208,7 @@ def diagnose_batch(
             balanced_value(corrections, None),
             isolated=isolated,
             policy_version=policy.version,
+            **profiles,
         )
     paired_change = (values["A"] + values["B"]) / Decimal(2)
     if abs(paired_change - lab) > policy.agreement_limit:
@@ -148,6 +221,7 @@ def diagnose_batch(
             balanced_value(corrections, lab),
             isolated=isolated,
             policy_version=policy.version,
+            **profiles,
         )
     return BatchDiagnosis(
         *common,
@@ -158,6 +232,7 @@ def diagnose_batch(
         balanced_value(corrections, lab),
         isolated=isolated,
         policy_version=policy.version,
+        **profiles,
     )
 
 

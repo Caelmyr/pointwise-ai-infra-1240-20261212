@@ -1,5 +1,6 @@
 from .contracts import IssueError, IssueRequest, IssueResult
 from .service import (
+    can_issue_conditional,
     can_issue_normal,
     issue_from_request,
     issue_permit,
@@ -13,6 +14,7 @@ __all__ = [
     "IssueError",
     "IssueRequest",
     "IssueResult",
+    "can_issue_conditional",
     "can_issue_normal",
     "issue_from_request",
     "issue_permit",

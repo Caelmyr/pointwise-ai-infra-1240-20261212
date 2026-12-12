@@ -5,6 +5,7 @@ from .service import (
     corrections_for,
     diagnose_batch,
     zero_common_shift,
+    zero_water_profile,
     zero_water_stability,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "corrections_for",
     "diagnose_batch",
     "zero_common_shift",
+    "zero_water_profile",
     "zero_water_stability",
 ]

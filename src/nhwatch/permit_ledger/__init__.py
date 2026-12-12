@@ -1,4 +1,10 @@
-from .contracts import PersistedPolicy, Receipt, StoreError, StoredPermit
+from .contracts import (
+    PersistedPolicy,
+    Receipt,
+    StoreError,
+    StoredPermit,
+    StoredReservation,
+)
 from .store import PermitLedger
 
 __all__ = [
@@ -7,4 +13,5 @@ __all__ = [
     "Receipt",
     "StoreError",
     "StoredPermit",
+    "StoredReservation",
 ]

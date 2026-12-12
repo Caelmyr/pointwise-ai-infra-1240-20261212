@@ -53,6 +53,27 @@ def _normal_permit(
     )
 
 
+def _conditional_permit(
+    review: EvidenceReview,
+    policy: ReleasePolicy,
+) -> ReleasePermit:
+    return ReleasePermit(
+        review.batch_id,
+        "conditional",
+        True,
+        review.upper_bound,
+        policy.conditional_flow,
+        False,
+        review.evidence_digest,
+        review.calibration,
+        policy.strategy.value,
+        policy.rule_version,
+        "awaiting-lab-conditional",
+        expected_evidence="lab:sample",
+        pending=True,
+    )
+
+
 def _hold_permit(
     review: EvidenceReview,
     policy: ReleasePolicy,
@@ -69,6 +90,8 @@ def _hold_permit(
         policy.strategy.value,
         policy.rule_version,
         review.reason,
+        expected_evidence="lab:sample" if review.awaits_lab else "",
+        pending=True,
     )
 
 
@@ -76,14 +99,45 @@ def derive_release(
     review: EvidenceReview,
     policy: ReleasePolicy | None = None,
 ) -> ReleaseDecision:
-    """Derive only the currently supported complete-release or strict-wait terms."""
+    """Derive release terms for the selected strategy from one shared review.
+
+    Complete evidence always yields a normal permit. A lab gap yields either an
+    active conditional permit (explicit ``conditional`` strategy, inside the
+    conditional window) or a non-dispatchable hold reservation. The strategy
+    never changes the zero-water corrected values, batch identity or calibration
+    binding; it only changes the release terms derived from the same review.
+    """
     validate_review(review)
     selected = policy or build_policy()
-    if selected.strategy is ReleaseStrategy.CONDITIONAL:
-        raise PolicyError("strategy-not-supported")
     if review.complete:
         return ReleaseDecision(True, _normal_permit(review, selected), "normal-release")
+    if (
+        selected.strategy is ReleaseStrategy.CONDITIONAL
+        and review.awaits_lab
+        and review.conditional_window
+        and review.upper_bound is not None
+    ):
+        return ReleaseDecision(
+            True,
+            _conditional_permit(review, selected),
+            "conditional-release",
+        )
     return ReleaseDecision(False, _hold_permit(review, selected), "strict-hold")
+
+
+def assert_conditional_permit(permit: ReleasePermit) -> None:
+    if permit.mode != "conditional" or not permit.active:
+        raise PolicyError("permit-not-conditional")
+    if permit.credit:
+        raise PolicyError("conditional-permit-with-credit")
+    if permit.upper_bound is None:
+        raise PolicyError("conditional-permit-without-bound")
+    if permit.flow_limit <= 0:
+        raise PolicyError("conditional-permit-without-flow")
+    if not permit.evidence_digest or set(permit.calibration) != {"A", "B", "lab"}:
+        raise PolicyError("conditional-permit-without-evidence")
+    if permit.expected_evidence != "lab:sample":
+        raise PolicyError("conditional-permit-without-obligation")
 
 
 def assert_normal_permit(permit: ReleasePermit) -> None:

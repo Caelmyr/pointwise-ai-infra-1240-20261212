@@ -11,8 +11,9 @@ class TestWorkbench(unittest.TestCase):
     def test_demo_releases_complete_batch_only(self):
         with Workbench() as workbench:
             payload = demo_payload(workbench)
-        self.assertTrue(payload["release"]["accepted"])
-        self.assertFalse(payload["issues"]["B2"]["issued"])
+        self.assertTrue(payload["releases"]["B1"]["accepted"])
+        self.assertFalse(payload["issues"]["B2_before_lab"]["issued"])
+        self.assertFalse(payload["releases"]["B2_before_lab"]["accepted"])
 
     def test_delivery_order_does_not_change_batch_state(self):
         with Workbench() as left, Workbench() as right:

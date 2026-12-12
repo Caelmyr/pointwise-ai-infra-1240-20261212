@@ -44,6 +44,8 @@ class BatchDiagnosis:
     balanced_value: Decimal | None
     isolated: tuple[dict[str, str], ...] = ()
     policy_version: str = "zero-water-2026.12"
+    zero_states: dict[str, str] | None = None
+    zero_variance: dict[str, str | None] | None = None
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -66,6 +68,8 @@ class BatchDiagnosis:
             "evidence_digest": self.evidence_digest,
             "isolated": list(self.isolated),
             "policy_version": self.policy_version,
+            "zero_states": dict(sorted((self.zero_states or {}).items())),
+            "zero_variance": dict(sorted((self.zero_variance or {}).items())),
         }
 
     @property

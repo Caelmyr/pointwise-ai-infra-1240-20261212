@@ -6,6 +6,7 @@ from .contracts import (
     ReleaseStrategy,
 )
 from .service import (
+    assert_conditional_permit,
     assert_normal_permit,
     build_policy,
     compare_permits,
@@ -22,6 +23,7 @@ __all__ = [
     "ReleasePermit",
     "ReleasePolicy",
     "ReleaseStrategy",
+    "assert_conditional_permit",
     "assert_normal_permit",
     "build_policy",
     "compare_permits",

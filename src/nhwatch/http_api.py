@@ -15,7 +15,11 @@ ROUTES = (
     {"method": "GET", "path": "/v1/reviews"},
     {"method": "POST", "path": "/v1/permits"},
     {"method": "GET", "path": "/v1/permits"},
+    {"method": "GET", "path": "/v1/reservations"},
+    {"method": "GET", "path": "/v1/policy"},
+    {"method": "POST", "path": "/v1/policy"},
     {"method": "POST", "path": "/v1/outlet/release"},
+    {"method": "POST", "path": "/v1/outlet/preflight"},
     {"method": "GET", "path": "/v1/receipts"},
 )
 
@@ -47,9 +51,10 @@ def handle_api(
         if method == "GET" and path == "/v1/reviews":
             return 200, workbench.review(_query_value(target, "batch_id")).payload()
         if method == "POST" and path == "/v1/permits":
+            strategy = body.get("strategy")
             result = workbench.issue(
                 str(body["batch_id"]),
-                str(body.get("strategy", "strict-hold")),
+                None if strategy is None else str(strategy),
             )
             return (200 if result.issued else 409), result.payload()
         if method == "GET" and path == "/v1/permits":
@@ -57,10 +62,30 @@ def handle_api(
             return 200, {
                 "batch_id": batch_id,
                 "permits": [item.payload() for item in workbench.permits(batch_id)],
+                "reservations": [
+                    item.payload() for item in workbench.reservations(batch_id)
+                ],
             }
+        if method == "GET" and path == "/v1/reservations":
+            batch_id = _query_value(target, "batch_id")
+            return 200, {
+                "batch_id": batch_id,
+                "reservations": [
+                    item.payload() for item in workbench.reservations(batch_id)
+                ],
+            }
+        if method == "GET" and path == "/v1/policy":
+            return 200, workbench.policy()
+        if method == "POST" and path == "/v1/policy":
+            return 200, workbench.select_strategy(str(body["strategy"]))
         if method == "POST" and path == "/v1/outlet/release":
             result = workbench.dispatch(body)
             return (200 if result.accepted else 409), result.payload()
+        if method == "POST" and path == "/v1/outlet/preflight":
+            from .outlet_dispatch import DispatchRequest, dispatch_preflight
+
+            request = DispatchRequest.parse(body)
+            return 200, dispatch_preflight(workbench.ledger, request)
         if method == "GET" and path == "/v1/receipts":
             batch_id = _query_value(target, "batch_id")
             return 200, {

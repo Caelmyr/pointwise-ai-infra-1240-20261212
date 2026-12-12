@@ -54,6 +54,8 @@ class ReleasePermit:
     strategy: str
     rule_version: str
     reason: str
+    expected_evidence: str = ""
+    pending: bool = False
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -70,11 +72,21 @@ class ReleasePermit:
             "strategy": self.strategy,
             "rule_version": self.rule_version,
             "reason": self.reason,
+            "expected_evidence": self.expected_evidence,
+            "pending": self.pending,
         }
 
     @property
     def dispatchable(self) -> bool:
         return self.active and self.mode in {"normal", "conditional"}
+
+    @property
+    def conditional(self) -> bool:
+        return self.mode == "conditional"
+
+    @property
+    def hold(self) -> bool:
+        return self.mode == "hold"
 
     def digest(self) -> str:
         raw = json.dumps(self.payload(), sort_keys=True, separators=(",", ":")).encode()

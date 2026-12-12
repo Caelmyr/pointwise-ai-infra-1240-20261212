@@ -26,7 +26,8 @@ class DispatchRequest:
             revision = int(raw["calibration_revision"])
             permit_id = str(raw["permit_id"]).strip()
             batch_id = str(raw["batch_id"]).strip()
-            declared_mode = str(raw["declared_mode"]).strip()
+            # The declared mode is mandatory and must equal the permit mode.
+            declared_mode = str(raw["declared_mode"]).strip().lower()
             evidence_digest = str(raw["evidence_digest"]).strip()
             calibration = {
                 str(key): int(value)

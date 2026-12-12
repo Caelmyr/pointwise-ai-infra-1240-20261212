@@ -10,12 +10,25 @@ from .contracts import DispatchError, DispatchRequest, DispatchResult
 def validate_request(request: DispatchRequest) -> None:
     if request.requested_flow <= 0:
         raise DispatchError("invalid-flow")
-    if request.declared_mode not in {"normal", "conditional"}:
+    if request.declared_mode not in {"normal", "conditional", "hold"}:
         raise DispatchError("invalid-mode")
     if request.calibration_revision < 1:
         raise DispatchError("invalid-calibration")
     if not request.calibration:
         raise DispatchError("missing-calibration-binding")
+
+
+def _resolve_permit(ledger: PermitLedger, permit_id: str):
+    try:
+        return ledger.permit(permit_id)
+    except StoreError as exc:
+        if str(exc) != "unknown-permit":
+            raise
+    try:
+        ledger.reservation(permit_id)
+    except StoreError:
+        raise DispatchError("unknown-permit") from None
+    raise DispatchError("hold-not-executable")
 
 
 def release_outlet(
@@ -24,9 +37,15 @@ def release_outlet(
 ) -> DispatchResult:
     try:
         validate_request(request)
-        permit = ledger.permit(request.permit_id)
-        if permit.mode != "normal":
-            raise DispatchError("normal-permit-required")
+        permit = _resolve_permit(ledger, request.permit_id)
+        if permit.is_hold or not permit.dispatchable:
+            raise DispatchError("hold-not-executable")
+        if permit.mode != request.declared_mode:
+            raise DispatchError("mode-mismatch")
+        if permit.mode == "conditional" and permit.credit:
+            raise DispatchError("conditional-permit-self-invalid")
+        if permit.mode == "normal" and not permit.credit:
+            raise DispatchError("normal-permit-without-credit")
         if permit.calibration != request.calibration:
             raise DispatchError("calibration-binding-mismatch")
         receipt = ledger.consume(
@@ -36,6 +55,7 @@ def release_outlet(
             request.requested_flow,
             request.declared_mode,
             request.evidence_digest,
+            request.calibration,
         )
     except (DispatchError, StoreError, ValueError) as exc:
         reason = str(exc) or "dispatch-rejected"
@@ -63,7 +83,7 @@ def dispatch_preflight(
 ) -> dict[str, object]:
     try:
         validate_request(request)
-        permit = ledger.permit(request.permit_id)
+        permit = _resolve_permit(ledger, request.permit_id)
     except (DispatchError, StoreError, ValueError) as exc:
         return {"ready": False, "reason": str(exc)}
     reasons = []
@@ -71,8 +91,10 @@ def dispatch_preflight(
         reasons.append("wrong-batch")
     if not permit.active:
         reasons.append("inactive-permit")
-    if permit.mode != "normal":
-        reasons.append("normal-permit-required")
+    if permit.is_hold:
+        reasons.append("hold-not-executable")
+    if permit.mode != request.declared_mode:
+        reasons.append("mode-mismatch")
     if permit.calibration != request.calibration:
         reasons.append("calibration-binding-mismatch")
     if request.requested_flow > permit.flow_limit:

@@ -41,11 +41,29 @@ class TestPermitIssue(unittest.TestCase):
         self.assertEqual(ledger.permits("B2"), ())
         ledger.close()
 
-    def test_selected_conditional_extension_is_explicitly_unavailable(self):
+    def test_conditional_strategy_issues_active_creditless_permit(self):
         ledger = PermitLedger()
         result = issue_permit(ledger, review(blind_batch(), "B2"), "conditional")
+        self.assertTrue(result.issued)
+        self.assertTrue(result.dispatchable)
+        self.assertEqual(result.permit.mode, "conditional")
+        self.assertFalse(result.permit.credit)
+        self.assertEqual(result.permit.flow_limit, __import__("decimal").Decimal("600"))
+        self.assertEqual(ledger.policy().strategy, "conditional")
+        ledger.close()
+
+    def test_strict_hold_persists_reservation_not_permit(self):
+        ledger = PermitLedger()
+        result = issue_permit(ledger, review(blind_batch(), "B2"), "strict-hold")
         self.assertFalse(result.issued)
-        self.assertEqual(result.reason, "strategy-not-supported")
+        self.assertFalse(result.dispatchable)
+        self.assertEqual(result.reason, "held")
+        self.assertEqual(ledger.permits("B2"), ())
+        reservation = ledger.reservation_for_batch("B2")
+        self.assertIsNotNone(reservation)
+        self.assertEqual(reservation.mode, "hold")
+        self.assertFalse(reservation.active)
+        self.assertEqual(reservation.flow_limit, __import__("decimal").Decimal("0"))
         ledger.close()
 
     def test_stale_rule_request_is_rejected(self):

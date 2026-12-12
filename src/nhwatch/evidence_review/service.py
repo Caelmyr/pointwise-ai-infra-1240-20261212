@@ -23,6 +23,7 @@ def review_diagnosis(
     diagnosis: BatchDiagnosis,
     window: ReviewWindow = ReviewWindow(),
     rows: Iterable[AnalyzerReading] = (),
+    strategy: str = "strict-hold",
 ) -> EvidenceReview:
     materialized = tuple(rows)
     digest = evidence_fingerprint(materialized) if materialized else diagnosis.evidence_digest
@@ -41,6 +42,13 @@ def review_diagnosis(
         status = "rejected"
     else:
         status = "incomplete"
+    selected = str(strategy).strip().lower()
+    if status == "complete":
+        release_mode = "normal"
+    elif selected == "conditional" and conditional:
+        release_mode = "conditional"
+    else:
+        release_mode = "hold"
     return EvidenceReview(
         diagnosis.batch_id,
         status,
@@ -55,6 +63,10 @@ def review_diagnosis(
         diagnosis.policy_version,
         window.version,
         diagnosis.isolated,
+        strategy=selected,
+        release_mode=release_mode,
+        zero_states=diagnosis.zero_states,
+        zero_variance=diagnosis.zero_variance,
     )
 
 

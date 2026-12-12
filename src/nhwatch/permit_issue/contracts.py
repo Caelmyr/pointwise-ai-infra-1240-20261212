@@ -39,18 +39,32 @@ class IssueResult:
 
     @property
     def dispatchable(self) -> bool:
+        mode = getattr(self.permit, "mode", "")
         return bool(
             self.permit is not None
             and getattr(self.permit, "active")
-            and getattr(self.permit, "mode") in {"normal", "conditional"}
+            and mode in {"normal", "conditional"}
+            and (mode != "conditional" or not getattr(self.permit, "credit", True))
         )
+
+    @property
+    def reservation(self) -> object | None:
+        return self.permit if getattr(self.permit, "mode", "") == "hold" else None
+
+    @property
+    def mode(self) -> str | None:
+        return None if self.permit is None else getattr(self.permit, "mode", None)
 
     def payload(self) -> dict[str, Any]:
         return {
             "batch_id": self.batch_id,
             "issued": self.issued,
             "dispatchable": self.dispatchable,
+            "mode": self.mode,
             "permit": None if self.permit is None else self.permit.payload(),
+            "reservation": (
+                None if self.reservation is None else self.reservation.payload()
+            ),
             "reason": self.reason,
             "strategy": self.strategy,
             "rule_version": self.rule_version,
